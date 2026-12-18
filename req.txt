@@ -1,0 +1,294 @@
+================================================================================
+REQUIREMENTS DOCUMENT — ResolveAI: Legal Document Intelligence (Prototype)
+================================================================================
+Version   : 1.1
+Date      : 2026-12-19
+Platform  : Streamlit web app (Python)
+Stack     : Python, Streamlit, LangGraph, Google Gemini API, Groq API,
+            pypdf, python-docx, scikit-learn (TF-IDF), ReportLab, SQLite
+Sources   : Derived from review of app.py, workflows/, agents/, llm/,
+assets/
+  theme.css        Screen design system (injected at runtime)
+  print.css        @media print stylesheet for browser printing (v1.1)
+            document/, services/, config/, .streamlit/, assets/
+Changes   : v1.1 adds UI/CSS/print/output-rendering requirements (FR-8..FR-10);
+            core analysis logic unchanged (view-layer refactor only).
+
+--------------------------------------------------------------------------------
+CHANGELOG
+--------------------------------------------------------------------------------
+v1.1 (2026-12-19) UI enhancement pass — core analysis logic unchanged:
+  * Added assets/theme.css (screen design system) and assets/print.css
+    (@media print rules for clean browser printing).
+  * Added services/ui.py — presentation-only HTML/CSS helpers (badges, cards,
+    key-details tables, banners, citation highlighting); all model text is
+    HTML-escaped before rendering.
+  * app.py view layer refactored only: hero header, styled notices, metric
+    cards, severity/confidence badges, evidence boxes, formatted tables,
+    richer action plan, persisted Q&A with citations, print button, footer.
+  * .streamlit/config.toml gains a matching [theme] block; maxUploadSize kept.
+  * New requirements FR-8..FR-10, revised NFR-4, new AC-9..AC-11.
+v1.0 Initial MVP requirements baseline.
+
+--------------------------------------------------------------------------------
+1. PROJECT OVERVIEW
+--------------------------------------------------------------------------------
+ResolveAI is a prototype web application that helps non-lawyers understand
+legal-style documents. A user uploads a text-based PDF or DOCX; the system
+extracts the text, runs a multi-agent LLM pipeline (classify -> analyze ->
+verify -> action plan), and presents a structured "document intelligence
+report" with summaries, clauses, obligations, deadlines, potential issues, an
+action checklist, document-grounded Q&A, and a downloadable PDF report.
+
+Positioning: informational tool only — NOT legal advice. Every response and
+report must carry this disclaimer.
+
+--------------------------------------------------------------------------------
+2. FUNCTIONAL REQUIREMENTS
+--------------------------------------------------------------------------------
+
+FR-1 Document Upload & Ingestion
+  FR-1.1 Accept file upload of PDF and DOCX only; reject other types with an
+         error message ("Only PDF and DOCX are supported").
+  FR-1.2 Maximum upload size: 25 MB (Streamlit server.maxUploadSize = 25).
+  FR-1.3 Extract text from PDF page-by-page, prefixing each page with a
+         "[Page N]" marker.
+  FR-1.4 Extract text from DOCX paragraphs (skip empty paragraphs).
+  FR-1.5 Validate extracted text: if fewer than 80 characters of selectable
+         text are found, stop with an error explaining that scanned/image-only
+         PDFs are not supported in this MVP (no OCR).
+  FR-1.6 Display the extracted character count and allow previewing up to the
+         first 6,000 characters of extracted text.
+
+FR-2 Multi-Agent Analysis Workflow (LangGraph)
+  FR-2.1 Orchestrate a directed graph: START -> classify -> analyze -> verify
+         -> action_plan -> END, operating over shared state (document_text,
+         provider, classification, analysis, verification, action_plan, error).
+  FR-2.2 Classification agent: identify document type, explicit jurisdiction
+         (or "Unknown"), parties, brief reason, and confidence
+         (low|medium|high). Input truncated to 18,000 characters. Output must
+         be JSON only.
+  FR-2.3 Analysis agent: produce JSON with the exact structure:
+           - summary.plain_language_summary
+           - key_details {parties, effective_date, expiry_date, jurisdiction,
+             money_terms}
+           - clauses[] {title, plain_language, evidence, page_or_section}
+           - obligations[] {party, obligation, when, evidence}
+           - deadlines[] {event, date_or_trigger, evidence,
+             certainty: explicit|relative|unclear}
+           - risks[] {title, severity: low|medium|high|unclear, explanation,
+             evidence, question_for_lawyer}
+           - action_checklist[]
+         Rules: include only items supported by the text; use empty arrays when
+         absent; identify ambiguity/one-sided wording/missing information as
+         risks but never label a clause illegal; never invent calendar dates
+         from relative triggers. Input truncated to 24,000 characters.
+  FR-2.4 Verification agent: compare draft analysis against the source document
+         and return JSON {unsupported_claims[], missing_caveats[],
+         corrections[], overall_status: supported|needs_revision|
+         insufficient_evidence}.
+  FR-2.5 Revision: if overall_status == "needs_revision", a revision step
+         regenerates the analysis applying verifier corrections while
+         preserving the JSON structure and adding no unsupported facts.
+  FR-2.6 Action-planner agent: convert the verified analysis into JSON
+         {checklist[], questions_for_professional[], missing_information[]}
+         without legal advice or invented dates.
+
+FR-3 Results Presentation (Report UI)
+  FR-3.1 Show classification (document type + reason) and plain-language
+         summary.
+  FR-3.2 Show headline metrics: number of clauses, obligations, and potential
+         issues extracted.
+  FR-3.3 Present tabbed detail views: Key details (JSON view), Clauses
+         (expanders with plain language + evidence), Obligations & dates
+         (dataframes), Potential issues (expanders with severity, explanation,
+         evidence, suggested question for a lawyer), Action plan (interactive
+         checkboxes), Ask document (Q&A).
+  FR-3.4 Show verification notes in an expander with a caption clarifying it
+         is an automated consistency check, not legal validation.
+
+FR-4 Document-Grounded Q&A
+  FR-4.1 Chunk the uploaded document text (~1,400 chars per chunk, ~180-char
+         overlap between consecutive chunks) built from paragraph lines.
+  FR-4.2 Retrieve the top 4 relevant passages for a question using TF-IDF
+         vectorization (English stop words) and cosine similarity; drop
+         zero-score passages; label passages ("Passage 1", ...) with scores.
+  FR-4.3 Answer using ONLY the retrieved passages; cite answers inline as
+         [Passage N]; if the document does not contain the answer, respond
+         "I cannot find this in the uploaded document." No legal conclusions;
+         explain uncertainty.
+
+FR-5 PDF Report Export
+  FR-5.1 Generate a downloadable A4 PDF ("resolveai_report.pdf") containing:
+         title, document filename, "not legal advice" disclaimer, and sections
+         for Classification, Summary, Key details, Clauses, Obligations,
+         Deadlines, Potential issues, Verification, and Action plan.
+  FR-5.2 Escape text content so special characters render safely.
+
+FR-6 History / Persistence
+  FR-6.1 Store each analysis run in a local SQLite database (resolveai.db),
+         table "analyses": id, document_name, result_json, created_at (UTC ISO).
+  FR-6.2 Show the 8 most recent analyses (name + timestamp) in the sidebar.
+  FR-6.3 Do NOT persist the original uploaded document text or provider
+         credentials in the stored result (strip before saving).
+
+FR-7 LLM Provider Management
+  FR-7.1 Let the user select a primary provider in the sidebar: gemini | groq.
+  FR-7.2 Show provider configuration status (which API keys are set).
+  FR-7.3 On primary-provider failure, automatically fall back to the backup
+         provider; if both fail, raise a combined error naming both failures.
+  FR-7.4 Model names configurable via secrets (defaults: GEMINI_MODEL =
+         "gemini-3.8-flash", GROQ_MODEL = "openai/gpt-oss-20b"; Groq calls use
+         temperature 0.1).
+  FR-7.5 Robustly parse model output as JSON: strip markdown code fences, fall
+         back to extracting the outermost {...} block; error if no valid JSON.
+
+FR-8 Visual Theme & Styling (v1.1 — presentation layer only)
+  FR-8.1 All styling lives in dedicated CSS files: assets/theme.css (screen)
+         and assets/print.css (print), injected once at page load via a
+         presentation helper module (services/ui.py). No pipeline/logic file
+         contains styling code.
+  FR-8.2 A consistent design system is applied: navy/blue/gold palette via CSS
+         variables, Inter body font + Fraunces display headings (graceful
+         fallback to system fonts when offline), rounded cards with soft
+         shadows.
+  FR-8.3 Hero header: gradient banner with product name, tagline, and status
+         pills ("Prototype", "Multi-agent analysis", "Document-grounded Q&A").
+  FR-8.4 Notices: all statuses/errors render as styled banners
+         (info/success/warning/danger) instead of raw Streamlit alerts; the
+         persistent "not legal advice" warning remains visible at all times.
+  FR-8.5 Sidebar: dark themed panel showing provider status card and a
+         history card listing recent analyses (document icon + name + date);
+         empty state message when no runs exist. Only name/date shown (FR-6.3).
+  FR-8.6 Metrics row: four styled metric cards — clauses, obligations,
+         deadlines, potential issues.
+  FR-8.7 Severity/confidence/status badges: colored pill badges for risk
+         severity (high/medium/low/unclear), classification confidence, and
+         verification status; unknown values fall back to a neutral style.
+  FR-8.8 Evidence blocks: clause/risk evidence rendered in highlighted
+         quote-style boxes labeled "Evidence"; risks sorted high→low severity.
+  FR-8.9 All model-generated text interpolated into HTML must be
+         HTML-escaped (no script injection); citations [Passage N] are
+         visually highlighted.
+  FR-8.10 Streamlit theme (.streamlit/config.toml [theme]) matches the CSS
+          palette (primary #1f6feb, background #f7f9fc, text #10243e).
+
+FR-9 Improved Output Rendering (v1.1 — same data, better views)
+  FR-9.1 Key details render as a formatted label/value table (lists become
+         bullets, nested dicts as inline key:value lines, empties as "—");
+         the raw JSON view remains available inside an expander.
+  FR-9.2 Report header shows document type with confidence and verification
+         status badges plus the classification reason.
+  FR-9.3 Obligations/deadlines tables hide the index, span full width, and
+         show friendly "none identified" notices when empty.
+  FR-9.4 Action plan keeps interactive checkboxes and additionally renders
+         "questions for a professional" and "missing information" lists as
+         styled checklists with distinct icons.
+  FR-9.5 Q&A: answers persist in session state, render in a styled answer
+         card with highlighted passage citations, and a "Supporting passages
+         used" expander lists retrieved passages with relevance scores.
+  FR-9.6 Verification notes render as a formatted table (still captioned as
+         an automated consistency check, not legal validation).
+  FR-9.7 Analysis progress shows a stepped progress bar naming each agent
+         stage (classify → analyze → verify → action plan) and a completion
+         celebration; results, data flow, and export remain unchanged.
+
+FR-10 Print-Friendly Report (v1.1)
+  FR-10.1 A "Print this report" control opens the browser print dialog
+          (window.print()); it is purely cosmetic and hidden when printing.
+  FR-10.2 When printing, app chrome is hidden: sidebar, toolbar/header,
+          file uploader, buttons, download controls, and free-text inputs.
+  FR-10.3 All tab panels and collapsed sections print in full (inactive tab
+          content forced visible) so the printed report contains every
+          section without clicking.
+  FR-10.4 Print layout: white background, black text, flattened columns,
+          inline metric row, bordered cards, avoid-break rules so cards,
+          table rows, and headings do not split across pages; explicit page
+          breaks before the report and export sections.
+  FR-10.5 The printed footer repeats the "prototype only — not legal advice"
+          attribution alongside the analyzed document name.
+
+--------------------------------------------------------------------------------
+3. NON-FUNCTIONAL REQUIREMENTS
+--------------------------------------------------------------------------------
+NFR-1 Safety/Legal boundaries (enforced in every prompt via LEGAL_BOUNDARY):
+      assistant is informational, not a lawyer; no validity determinations, no
+      guaranteed outcomes, no invented laws; separate facts from interpretation;
+      use only supplied document text as evidence; never infer unstated
+      jurisdiction; flag urgent/consequential issues for qualified-lawyer
+      review. App displays a visible "Prototype only — not legal advice"
+      warning at all times.
+NFR-2 Privacy: do not store raw document text or API keys in the analysis
+      history; README instructs users not to upload confidential client records
+      and never to commit real secrets.
+NFR-3 Keys resolution order: Streamlit secrets, then environment variables.
+NFR-4 Usability: single-page flow (upload -> analyze -> report tabs -> export);
+      stepped progress feedback during agent runs; clear styled error banners
+      for unreadable files; responsive wide layout; on-screen experience and
+      browser-print output both designed for readability (v1.1).
+NFR-5 Portability: runs locally (venv + requirements.txt) and deploys on
+      Streamlit Community Cloud with app.py as entrypoint; SQLite storage is
+      ephemeral on Community Cloud (acceptable for prototype).
+NFR-6 Determinism: low LLM temperature (0.1 for Groq) for consistent outputs.
+NFR-7 Performance constraints: prompt input caps (18k classify / 24k analyze &
+      verify characters); retrieval limited to top 4 passages.
+
+--------------------------------------------------------------------------------
+4. DATA REQUIREMENTS
+--------------------------------------------------------------------------------
+DR-1 Supported inputs: text-based PDF, DOCX (>= 80 extracted characters).
+DR-2 Intermediate LLM contracts: strict JSON schemas as defined in FR-2.2,
+     FR-2.3, FR-2.4, FR-2.6.
+DR-3 Storage schema: analyses(id INTEGER PK AUTOINCREMENT, document_name TEXT
+     NOT NULL, result_json TEXT NOT NULL, created_at TEXT NOT NULL).
+DR-4 Secrets schema (.streamlit/secrets.toml): GEMINI_API_KEY, GROQ_API_KEY,
+     GEMINI_MODEL, GROQ_MODEL.
+
+--------------------------------------------------------------------------------
+5. EXTERNAL DEPENDENCIES
+--------------------------------------------------------------------------------
+streamlit >=1.40,<2        UI framework
+google-genai >=1.0         Gemini LLM provider
+groq >=0.11                Groq LLM provider
+langgraph >=0.2            Agent workflow orchestration
+pypdf >=5                  PDF text extraction
+python-docx >=1.1          DOCX text extraction
+scikit-learn >=1.5         TF-IDF retrieval for Q&A
+reportlab >=4              PDF report generation
+Python 3.11 or 3.12 recommended.
+
+--------------------------------------------------------------------------------
+6. SCOPE LIMITATIONS / OUT OF SCOPE (MVP)
+--------------------------------------------------------------------------------
+OS-1 No OCR for scanned/image-only PDFs.
+OS-2 Q&A is limited to the uploaded document; no retrieval of current law or
+     external legal databases.
+OS-3 No authentication, user accounts, or multi-user privacy isolation.
+OS-4 No durable production-grade persistence (ephemeral SQLite only).
+OS-5 Outputs are informational and must be reviewed by a qualified professional.
+OS-6 Demo guidance: use fictional/public sample documents only.
+
+--------------------------------------------------------------------------------
+7. ACCEPTANCE CRITERIA (SUMMARY)
+--------------------------------------------------------------------------------
+AC-1 Uploading a valid text-based PDF/DOCX yields extraction success message,
+     preview, and an "Analyze document" action.
+AC-2 Scanned PDF / <80 chars / unsupported type produces the specified error.
+AC-3 Analysis completes through all four graph nodes and renders all report
+     sections, metrics, and tabs.
+AC-4 Unsupported claims trigger needs_revision and a revised analysis.
+AC-5 Q&A returns passage-cited answers grounded solely in retrieved chunks.
+AC-6 PDF download contains all report sections plus disclaimers.
+AC-7 Recent-runs sidebar lists prior analyses without exposing document text.
+AC-8 If the selected provider fails, the backup provider answers transparently;
+     if both fail, a combined error is shown.
+AC-9 (v1.1) Screen rendering uses assets/theme.css design system: hero header,
+     styled notices, metric cards, severity/confidence badges, evidence boxes;
+     no unescaped model text reaches the DOM.
+AC-10 (v1.1) Browser print preview of a completed report hides sidebar/uploader/
+     buttons, expands every tab's content, avoids mid-card page breaks, and
+     includes the disclaimer footer — verified via @media print rules.
+AC-11 (v1.1) Core behavior regression: workflow nodes, JSON schemas, storage,
+     retrieval, and PDF export outputs are byte-for-byte compatible with v1.0
+     for identical inputs (UI changes are view-layer only).
+================================================================================
