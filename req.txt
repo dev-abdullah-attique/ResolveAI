@@ -1,13 +1,34 @@
 ================================================================================
 REQUIREMENTS DOCUMENT — ResolveAI: Legal Document Intelligence (Prototype)
 ================================================================================
-Version   : 1.0
+Version   : 1.1
 Date      : 2026-12-19
 Platform  : Streamlit web app (Python)
 Stack     : Python, Streamlit, LangGraph, Google Gemini API, Groq API,
             pypdf, python-docx, scikit-learn (TF-IDF), ReportLab, SQLite
 Sources   : Derived from review of app.py, workflows/, agents/, llm/,
-            document/, services/, config/, .streamlit/
+assets/
+  theme.css        Screen design system (injected at runtime)
+  print.css        @media print stylesheet for browser printing (v1.1)
+            document/, services/, config/, .streamlit/, assets/
+Changes   : v1.1 adds UI/CSS/print/output-rendering requirements (FR-8..FR-10);
+            core analysis logic unchanged (view-layer refactor only).
+
+--------------------------------------------------------------------------------
+CHANGELOG
+--------------------------------------------------------------------------------
+v1.1 (2026-12-19) UI enhancement pass — core analysis logic unchanged:
+  * Added assets/theme.css (screen design system) and assets/print.css
+    (@media print rules for clean browser printing).
+  * Added services/ui.py — presentation-only HTML/CSS helpers (badges, cards,
+    key-details tables, banners, citation highlighting); all model text is
+    HTML-escaped before rendering.
+  * app.py view layer refactored only: hero header, styled notices, metric
+    cards, severity/confidence badges, evidence boxes, formatted tables,
+    richer action plan, persisted Q&A with citations, print button, footer.
+  * .streamlit/config.toml gains a matching [theme] block; maxUploadSize kept.
+  * New requirements FR-8..FR-10, revised NFR-4, new AC-9..AC-11.
+v1.0 Initial MVP requirements baseline.
 
 --------------------------------------------------------------------------------
 1. PROJECT OVERVIEW
@@ -122,6 +143,71 @@ FR-7 LLM Provider Management
   FR-7.5 Robustly parse model output as JSON: strip markdown code fences, fall
          back to extracting the outermost {...} block; error if no valid JSON.
 
+FR-8 Visual Theme & Styling (v1.1 — presentation layer only)
+  FR-8.1 All styling lives in dedicated CSS files: assets/theme.css (screen)
+         and assets/print.css (print), injected once at page load via a
+         presentation helper module (services/ui.py). No pipeline/logic file
+         contains styling code.
+  FR-8.2 A consistent design system is applied: navy/blue/gold palette via CSS
+         variables, Inter body font + Fraunces display headings (graceful
+         fallback to system fonts when offline), rounded cards with soft
+         shadows.
+  FR-8.3 Hero header: gradient banner with product name, tagline, and status
+         pills ("Prototype", "Multi-agent analysis", "Document-grounded Q&A").
+  FR-8.4 Notices: all statuses/errors render as styled banners
+         (info/success/warning/danger) instead of raw Streamlit alerts; the
+         persistent "not legal advice" warning remains visible at all times.
+  FR-8.5 Sidebar: dark themed panel showing provider status card and a
+         history card listing recent analyses (document icon + name + date);
+         empty state message when no runs exist. Only name/date shown (FR-6.3).
+  FR-8.6 Metrics row: four styled metric cards — clauses, obligations,
+         deadlines, potential issues.
+  FR-8.7 Severity/confidence/status badges: colored pill badges for risk
+         severity (high/medium/low/unclear), classification confidence, and
+         verification status; unknown values fall back to a neutral style.
+  FR-8.8 Evidence blocks: clause/risk evidence rendered in highlighted
+         quote-style boxes labeled "Evidence"; risks sorted high→low severity.
+  FR-8.9 All model-generated text interpolated into HTML must be
+         HTML-escaped (no script injection); citations [Passage N] are
+         visually highlighted.
+  FR-8.10 Streamlit theme (.streamlit/config.toml [theme]) matches the CSS
+          palette (primary #1f6feb, background #f7f9fc, text #10243e).
+
+FR-9 Improved Output Rendering (v1.1 — same data, better views)
+  FR-9.1 Key details render as a formatted label/value table (lists become
+         bullets, nested dicts as inline key:value lines, empties as "—");
+         the raw JSON view remains available inside an expander.
+  FR-9.2 Report header shows document type with confidence and verification
+         status badges plus the classification reason.
+  FR-9.3 Obligations/deadlines tables hide the index, span full width, and
+         show friendly "none identified" notices when empty.
+  FR-9.4 Action plan keeps interactive checkboxes and additionally renders
+         "questions for a professional" and "missing information" lists as
+         styled checklists with distinct icons.
+  FR-9.5 Q&A: answers persist in session state, render in a styled answer
+         card with highlighted passage citations, and a "Supporting passages
+         used" expander lists retrieved passages with relevance scores.
+  FR-9.6 Verification notes render as a formatted table (still captioned as
+         an automated consistency check, not legal validation).
+  FR-9.7 Analysis progress shows a stepped progress bar naming each agent
+         stage (classify → analyze → verify → action plan) and a completion
+         celebration; results, data flow, and export remain unchanged.
+
+FR-10 Print-Friendly Report (v1.1)
+  FR-10.1 A "Print this report" control opens the browser print dialog
+          (window.print()); it is purely cosmetic and hidden when printing.
+  FR-10.2 When printing, app chrome is hidden: sidebar, toolbar/header,
+          file uploader, buttons, download controls, and free-text inputs.
+  FR-10.3 All tab panels and collapsed sections print in full (inactive tab
+          content forced visible) so the printed report contains every
+          section without clicking.
+  FR-10.4 Print layout: white background, black text, flattened columns,
+          inline metric row, bordered cards, avoid-break rules so cards,
+          table rows, and headings do not split across pages; explicit page
+          breaks before the report and export sections.
+  FR-10.5 The printed footer repeats the "prototype only — not legal advice"
+          attribution alongside the analyzed document name.
+
 --------------------------------------------------------------------------------
 3. NON-FUNCTIONAL REQUIREMENTS
 --------------------------------------------------------------------------------
@@ -137,7 +223,9 @@ NFR-2 Privacy: do not store raw document text or API keys in the analysis
       and never to commit real secrets.
 NFR-3 Keys resolution order: Streamlit secrets, then environment variables.
 NFR-4 Usability: single-page flow (upload -> analyze -> report tabs -> export);
-      loading spinners during agent runs; clear errors for unreadable files.
+      stepped progress feedback during agent runs; clear styled error banners
+      for unreadable files; responsive wide layout; on-screen experience and
+      browser-print output both designed for readability (v1.1).
 NFR-5 Portability: runs locally (venv + requirements.txt) and deploys on
       Streamlit Community Cloud with app.py as entrypoint; SQLite storage is
       ephemeral on Community Cloud (acceptable for prototype).
@@ -194,4 +282,13 @@ AC-6 PDF download contains all report sections plus disclaimers.
 AC-7 Recent-runs sidebar lists prior analyses without exposing document text.
 AC-8 If the selected provider fails, the backup provider answers transparently;
      if both fail, a combined error is shown.
+AC-9 (v1.1) Screen rendering uses assets/theme.css design system: hero header,
+     styled notices, metric cards, severity/confidence badges, evidence boxes;
+     no unescaped model text reaches the DOM.
+AC-10 (v1.1) Browser print preview of a completed report hides sidebar/uploader/
+     buttons, expands every tab's content, avoids mid-card page breaks, and
+     includes the disclaimer footer — verified via @media print rules.
+AC-11 (v1.1) Core behavior regression: workflow nodes, JSON schemas, storage,
+     retrieval, and PDF export outputs are byte-for-byte compatible with v1.0
+     for identical inputs (UI changes are view-layer only).
 ================================================================================
