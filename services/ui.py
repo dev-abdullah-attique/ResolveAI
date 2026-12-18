@@ -92,25 +92,15 @@ _CITE_RE = re.compile(r"\[(Passage\s+\d+)\]")
 
 
 def answer_block(answer):
-    """Render a Q&A answer with highlighted [Passage N] citations."""
-    safe = esc(answer)
-    safe = _CITE_RE.sub(r'<span class="ra-cite">[\1]</span>', safe)
-    safe = safe.replace("\n\n", "<br/><br/>").replace("\n", "<br/>")
-    return f'<div class="ra-answer">{safe}</div>'
+    """Prepare a Q&A answer for native Markdown with highlighted citations."""
+    return _CITE_RE.sub(r":blue-badge[\1]", str(answer))
 
 
 def print_button():
-    """A button that opens the browser print dialog (purely cosmetic)."""
+    """Open the browser print dialog when the native button is clicked."""
     import streamlit as st
-    st.markdown(
-        """
-        <button class="ra-print-hidden" onclick="window.print()"
-                style="border:none;cursor:pointer;font-weight:600;padding:.5rem 1rem;
-                       border-radius:.6rem;background:#eef4ff;color:#1553ba;">
-            🖨️ Print this report</button>
-        """,
-        unsafe_allow_html=True,
-    )
+    if st.button("Print this report", icon=":material/print:", key="print_report"):
+        st.html("<script>window.print()</script>", unsafe_allow_javascript=True)
 
 
 def footer(text):

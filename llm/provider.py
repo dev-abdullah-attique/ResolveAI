@@ -1,5 +1,6 @@
 import os
 import streamlit as st
+from llm.json_utils import parse_json
 
 def _secret(name, default=""):
     try:
@@ -36,15 +37,26 @@ def _call_groq(prompt):
     )
     return response.choices[0].message.content or ""
 
-def generate(prompt, provider="gemini"):
+def _require_text(response):
+    if not isinstance(response, str) or not response.strip():
+        raise ValueError("AI provider returned an empty response")
+    return response
+
+def _with_fallback(prompt, provider, process_response):
     primary = _call_gemini if provider == "gemini" else _call_groq
     backup = _call_groq if provider == "gemini" else _call_gemini
     try:
-        return primary(prompt)
+        return process_response(_require_text(primary(prompt)))
     except Exception as first_error:
         try:
-            return backup(prompt)
+            return process_response(_require_text(backup(prompt)))
         except Exception as second_error:
             raise RuntimeError(
                 f"Both AI providers failed. Primary: {first_error}; backup: {second_error}"
             ) from second_error
+
+def generate(prompt, provider="gemini"):
+    return _with_fallback(prompt, provider, lambda response: response)
+
+def generate_json(prompt, provider="gemini"):
+    return _with_fallback(prompt, provider, parse_json)

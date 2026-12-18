@@ -1,6 +1,5 @@
 from config.prompts import LEGAL_BOUNDARY
-from llm.provider import generate
-from llm.json_utils import parse_json
+from llm.provider import generate_json
 
 def build_action_plan(analysis, provider):
     prompt = LEGAL_BOUNDARY + """
@@ -10,4 +9,4 @@ Do not give legal advice or invent dates. Return ONLY JSON:
  "missing_information":["..."]}
 ANALYSIS:
 """ + str(analysis)
-    return parse_json(generate(prompt, provider))
+    return generate_json(prompt, provider)

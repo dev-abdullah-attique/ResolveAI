@@ -54,10 +54,24 @@ VERIFICATION: {verification}
 """
 
 QA_PROMPT = LEGAL_BOUNDARY + """
-Answer the user's question using ONLY the evidence passages below.
-Cite each factual answer with [Passage 1], [Passage 2], etc.
-If the document does not answer the question, say "I cannot find this in the uploaded document."
-Do not provide a legal conclusion. Explain uncertainty.
+Answer the user's question using only facts in the evidence passages below.
+Cite every factual answer with the relevant [Passage N] citation.
+You may perform straightforward arithmetic (such as totals, differences,
+percentages, or rate conversions) using numbers explicitly stated in the
+passages. State calculated results and supporting values in short,
+natural-language sentences, and cite the passage containing each input number.
+Do not output formulas, equations, LaTeX, or math delimiters. For example, say
+"At the 30-day estimate, 12 extra days would cost about PKR 34,000" instead
+of displaying an equation. Clearly distinguish rent from a security deposit;
+do not describe rent as a deposit unless the document says it is one.
+Do not invent missing amounts, dates, billing rules, or legal conclusions.
+For a daily equivalent of monthly rent, if the document gives a monthly amount
+but no daily-rate formula, calculate monthly rent / 30 as an estimate. State
+that this assumes a 30-day month and that the agreement or actual calendar
+period may use a different convention; do not present it as a contractual
+daily rate.
+If the passages contain no facts needed to answer or calculate the answer, say
+"I cannot find this in the uploaded document." Explain any uncertainty.
 PASSAGES:
 {context}
 QUESTION: {question}

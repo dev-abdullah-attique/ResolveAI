@@ -1,7 +1,7 @@
 ================================================================================
 REQUIREMENTS DOCUMENT — ResolveAI: Legal Document Intelligence (Prototype)
 ================================================================================
-Version   : 1.1
+Version   : 1.6
 Date      : 2026-12-19
 Platform  : Streamlit web app (Python)
 Stack     : Python, Streamlit, LangGraph, Google Gemini API, Groq API,
@@ -12,7 +12,11 @@ assets/
   print.css        @media print stylesheet for browser printing (v1.1)
             document/, services/, config/, .streamlit/, assets/
 Changes   : v1.1 adds UI/CSS/print/output-rendering requirements (FR-8..FR-10);
-            core analysis logic unchanged (view-layer refactor only).
+            v1.2 clarifies structured-output fallback and JSON error handling;
+            v1.3 fixes print, sidebar contrast, and Q&A Markdown rendering;
+            v1.4 enables cited arithmetic answers in document Q&A;
+            v1.5 formats PDF reports as readable sections and tables;
+            v1.6 presents Q&A calculations in plain language without LaTeX.
 
 --------------------------------------------------------------------------------
 CHANGELOG
@@ -28,6 +32,29 @@ v1.1 (2026-12-19) UI enhancement pass — core analysis logic unchanged:
     richer action plan, persisted Q&A with citations, print button, footer.
   * .streamlit/config.toml gains a matching [theme] block; maxUploadSize kept.
   * New requirements FR-8..FR-10, revised NFR-4, new AC-9..AC-11.
+v1.2 (2026-12-19) LLM structured-output reliability:
+  * Empty or invalid JSON responses from the primary provider trigger backup
+    provider fallback for all JSON-producing agents.
+  * Empty and malformed model responses produce explicit parsing errors when
+    no provider returns valid JSON.
+v1.3 (2026-12-19) Report and presentation reliability:
+  * Print report uses a native Streamlit button and explicitly enabled,
+    click-triggered browser print JavaScript.
+  * Sidebar style no longer overrides native widget text, and report download
+    uses a high-contrast primary button.
+  * Q&A answers use native Markdown with highlighted passage citations.
+v1.4 (2026-12-19) Document-grounded Q&A calculations:
+  * Q&A may calculate simple totals, differences, percentages, and rate
+    conversions from values in retrieved passages, with formulas and citations.
+  * Daily rent questions also retrieve monthly rent evidence; monthly/30 is
+    labeled as an estimate, not as the agreement's billing rule.
+v1.5 (2026-12-19) Readable PDF export:
+  * Render classification and key details as label/value tables, with clauses,
+    obligations, deadlines, risks, verification, and action plan as readable
+    sections instead of Python dictionary/list representations.
+v1.6 (2026-12-19) Plain-language Q&A calculations:
+  * Present computed answers as cited natural-language sentences without
+    displayed equations, LaTeX, or math delimiters.
 v1.0 Initial MVP requirements baseline.
 
 --------------------------------------------------------------------------------
@@ -111,19 +138,25 @@ FR-4 Document-Grounded Q&A
   FR-4.1 Chunk the uploaded document text (~1,400 chars per chunk, ~180-char
          overlap between consecutive chunks) built from paragraph lines.
   FR-4.2 Retrieve the top 4 relevant passages for a question using TF-IDF
-         vectorization (English stop words) and cosine similarity; drop
+         vectorization (English stop words) and cosine similarity; expand
+         daily-rent queries to include monthly-rent wording; drop
          zero-score passages; label passages ("Passage 1", ...) with scores.
-  FR-4.3 Answer using ONLY the retrieved passages; cite answers inline as
-         [Passage N]; if the document does not contain the answer, respond
-         "I cannot find this in the uploaded document." No legal conclusions;
-         explain uncertainty.
+  FR-4.3 Answer using facts in retrieved passages; allow straightforward
+         arithmetic on explicitly stated values and cite each source. State
+         results in plain language without equations or LaTeX. A monthly-to-
+         daily rent estimate may divide by 30 only when labeled as an
+         assumption, not a contractual rule. Distinguish rent from a deposit.
+         If evidence is insufficient, respond "I cannot find this in the
+         uploaded document." No legal conclusions; explain uncertainty.
 
 FR-5 PDF Report Export
   FR-5.1 Generate a downloadable A4 PDF ("resolveai_report.pdf") containing:
          title, document filename, "not legal advice" disclaimer, and sections
          for Classification, Summary, Key details, Clauses, Obligations,
          Deadlines, Potential issues, Verification, and Action plan.
-  FR-5.2 Escape text content so special characters render safely.
+  FR-5.2 Format structured data as readable tables and labeled report items,
+         not raw Python dictionary/list output.
+  FR-5.3 Escape text content so special characters render safely.
 
 FR-6 History / Persistence
   FR-6.1 Store each analysis run in a local SQLite database (resolveai.db),
@@ -135,13 +168,15 @@ FR-6 History / Persistence
 FR-7 LLM Provider Management
   FR-7.1 Let the user select a primary provider in the sidebar: gemini | groq.
   FR-7.2 Show provider configuration status (which API keys are set).
-  FR-7.3 On primary-provider failure, automatically fall back to the backup
-         provider; if both fail, raise a combined error naming both failures.
+  FR-7.3 On primary-provider/API failure, empty response, or invalid JSON from
+         a JSON-producing agent, automatically fall back to the backup provider;
+         if both fail, raise a combined error naming both failures.
   FR-7.4 Model names configurable via secrets (defaults: GEMINI_MODEL =
          "gemini-3.8-flash", GROQ_MODEL = "openai/gpt-oss-20b"; Groq calls use
          temperature 0.1).
-  FR-7.5 Robustly parse model output as JSON: strip markdown code fences, fall
-         back to extracting the outermost {...} block; error if no valid JSON.
+  FR-7.5 Reject empty model responses with a clear error. Strip markdown code
+         fences and fall back to extracting the outermost {...} block; error
+         clearly if no valid JSON is returned.
 
 FR-8 Visual Theme & Styling (v1.1 — presentation layer only)
   FR-8.1 All styling lives in dedicated CSS files: assets/theme.css (screen)
@@ -194,8 +229,8 @@ FR-9 Improved Output Rendering (v1.1 — same data, better views)
          celebration; results, data flow, and export remain unchanged.
 
 FR-10 Print-Friendly Report (v1.1)
-  FR-10.1 A "Print this report" control opens the browser print dialog
-          (window.print()); it is purely cosmetic and hidden when printing.
+  FR-10.1 A native "Print this report" control opens the browser print dialog
+          (window.print()) when clicked and is hidden when printing.
   FR-10.2 When printing, app chrome is hidden: sidebar, toolbar/header,
           file uploader, buttons, download controls, and free-text inputs.
   FR-10.3 All tab panels and collapsed sections print in full (inactive tab
@@ -247,7 +282,7 @@ DR-4 Secrets schema (.streamlit/secrets.toml): GEMINI_API_KEY, GROQ_API_KEY,
 --------------------------------------------------------------------------------
 5. EXTERNAL DEPENDENCIES
 --------------------------------------------------------------------------------
-streamlit >=1.40,<2        UI framework
+streamlit >=1.49,<2        UI framework
 google-genai >=1.0         Gemini LLM provider
 groq >=0.11                Groq LLM provider
 langgraph >=0.2            Agent workflow orchestration
@@ -277,11 +312,15 @@ AC-2 Scanned PDF / <80 chars / unsupported type produces the specified error.
 AC-3 Analysis completes through all four graph nodes and renders all report
      sections, metrics, and tabs.
 AC-4 Unsupported claims trigger needs_revision and a revised analysis.
-AC-5 Q&A returns passage-cited answers grounded solely in retrieved chunks.
+AC-5 Q&A cites its retrieved evidence and can state simple arithmetic results
+     in natural language without displaying equations or LaTeX; daily rent from
+     monthly rent is labeled as an estimate using a stated 30-day-month
+     assumption.
 AC-6 PDF download contains all report sections plus disclaimers.
 AC-7 Recent-runs sidebar lists prior analyses without exposing document text.
-AC-8 If the selected provider fails, the backup provider answers transparently;
-     if both fail, a combined error is shown.
+AC-8 If the selected provider fails, returns empty text, or returns invalid
+     JSON for a structured response, the backup provider is tried; if both fail,
+     a combined error is shown.
 AC-9 (v1.1) Screen rendering uses assets/theme.css design system: hero header,
      styled notices, metric cards, severity/confidence badges, evidence boxes;
      no unescaped model text reaches the DOM.
@@ -289,6 +328,18 @@ AC-10 (v1.1) Browser print preview of a completed report hides sidebar/uploader/
      buttons, expands every tab's content, avoids mid-card page breaks, and
      includes the disclaimer footer — verified via @media print rules.
 AC-11 (v1.1) Core behavior regression: workflow nodes, JSON schemas, storage,
-     retrieval, and PDF export outputs are byte-for-byte compatible with v1.0
-     for identical inputs (UI changes are view-layer only).
+     and retrieval remain compatible with v1.0 for identical inputs. PDF report
+     content remains complete; its presentation may be improved by later versions.
+AC-12 (v1.3) Print opens the browser dialog only after clicking its button;
+     the PDF download stays enabled without rerunning the app, the provider
+     selector remains readable in the dark sidebar, and Q&A renders Markdown
+     without inserting model responses as raw HTML.
+AC-13 (v1.4) A daily-rent question retrieves a passage with monthly rent and
+     instructs Q&A to calculate a cited estimate using monthly rent / 30 while
+     disclosing the 30-day assumption.
+AC-14 (v1.5) Downloaded PDF presents all report data in readable labeled
+     sections/tables, includes action-plan items and disclaimers, and does not
+     expose raw dictionary/list representations.
+AC-15 (v1.6) A Q&A response containing LaTeX equation lines displays the
+     surrounding plain-language answer and citations without the equations.
 ================================================================================

@@ -1,5 +1,6 @@
 import streamlit as st
 
+from agents.qa_agent import answer_question, clean_answer
 from document.extract import extract_text
 from document.chunking import make_chunks, retrieve_chunks
 from workflows.graph import run_analysis
@@ -140,7 +141,7 @@ if "analysis" in st.session_state:
         st.markdown(section_title("Responsibilities", "Obligations"), unsafe_allow_html=True)
         obligations = result.get("obligations", [])
         if obligations:
-            st.dataframe(obligations, use_container_width=True, hide_index=True)
+            st.dataframe(obligations, width="stretch", hide_index=True)
         else:
             st.markdown(notice("info", "No explicit obligations were identified."),
                         unsafe_allow_html=True)
@@ -148,7 +149,7 @@ if "analysis" in st.session_state:
         st.markdown(section_title("Timing", "Important dates"), unsafe_allow_html=True)
         deadlines = result.get("deadlines", [])
         if deadlines:
-            st.dataframe(deadlines, use_container_width=True, hide_index=True)
+            st.dataframe(deadlines, width="stretch", hide_index=True)
         else:
             st.markdown(notice("info", "No explicit dates or triggers were identified."),
                         unsafe_allow_html=True)
@@ -196,7 +197,6 @@ if "analysis" in st.session_state:
         if st.button("💡 Ask ResolveAI", type="secondary") and question:
             chunks = make_chunks(st.session_state["doc_text"])
             context = retrieve_chunks(question, chunks, top_k=4)
-            from agents.qa_agent import answer_question
             with st.spinner("Finding supporting passages…"):
                 answer = answer_question(question, context, provider)
             st.session_state["last_q"] = question
@@ -204,7 +204,8 @@ if "analysis" in st.session_state:
             st.session_state["last_context"] = context
         if st.session_state.get("last_a"):
             st.markdown(f"**Q:** {esc(st.session_state['last_q'])}", unsafe_allow_html=True)
-            st.markdown(answer_block(st.session_state["last_a"]), unsafe_allow_html=True)
+            with st.container(border=True):
+                st.markdown(answer_block(clean_answer(st.session_state["last_a"])))
         passages = st.session_state.get("last_context", [])
         if passages:
             with st.expander("📚 Supporting passages used"):
@@ -221,7 +222,8 @@ if "analysis" in st.session_state:
     with c1:
         st.download_button("⬇️ Download analysis report (PDF)", pdf,
                            file_name="resolveai_report.pdf", mime="application/pdf",
-                           use_container_width=True)
+                           type="primary", icon=":material/download:",
+                           on_click="ignore", width="stretch")
     with c2:
         print_button()
 
