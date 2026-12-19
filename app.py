@@ -1,3 +1,5 @@
+import logging
+
 import streamlit as st
 
 from agents.qa_agent import answer_question, clean_answer
@@ -9,7 +11,22 @@ from services.report import make_pdf
 from services.ui import (inject_css, esc, badge, hero, notice, section_title,
                          card, kv_table, checklist, answer_block, print_button,
                          footer)
-from llm.provider import provider_status
+from llm.provider import (
+    ProviderError,
+    get_available_models,
+    get_model_details,
+    provider_status,
+)
+
+
+def show_provider_error(action):
+    logging.exception("Both AI providers failed while %s", action)
+    st.markdown(notice(
+        "danger",
+        "ResolveAI couldn't complete this request. The AI services may be "
+        "temporarily busy; please try again shortly. If the problem continues, "
+        "check your provider API keys and model settings.",
+    ), unsafe_allow_html=True)
 
 # ---------------------------------------------------------------- bootstrap
 st.set_page_config(page_title="ResolveAI", page_icon="⚖️", layout="wide")
@@ -29,7 +46,31 @@ st.markdown(notice("warning",
 # ---------------------------------------------------------------- sidebar
 with st.sidebar:
     st.markdown('<div class="ra-side-title">AI configuration</div>', unsafe_allow_html=True)
-    provider = st.selectbox("Primary provider", ["gemini", "groq"], label_visibility="collapsed")
+    provider = st.selectbox(
+        "AI provider",
+        ["gemini", "groq"],
+        format_func=lambda value: value.title(),
+    )
+    try:
+        available_models = get_available_models(provider)
+    except ValueError as error:
+        st.markdown(notice("danger", f"Model configuration error: {esc(str(error))}"),
+                    unsafe_allow_html=True)
+        st.stop()
+    model = st.selectbox(
+        "Model",
+        available_models,
+        format_func=lambda value: (
+            f"{value} · {get_model_details(value)['context_window']}"
+        ),
+        key=f"model_choice_{provider}",
+    )
+    model_details = get_model_details(model)
+    st.caption(
+        f"Context: {model_details['context_window']} · "
+        f"Rate limits: {model_details['rate_limits']}. "
+        "Exact quotas depend on your account and plan."
+    )
     st.markdown(f'<div class="ra-side-card">{esc(provider_status())}</div>', unsafe_allow_html=True)
     st.markdown('<div class="ra-side-title" style="margin-top:18px">Recent analyses</div>',
                 unsafe_allow_html=True)
@@ -70,7 +111,12 @@ if uploaded:
                  "Verifying against source…", "Building action plan…"]
         for i, s in enumerate(steps):
             progress.progress((i + 1) / (len(steps) + 1), text=s)
-        result = run_analysis(text, uploaded.name, provider)
+        try:
+            result = run_analysis(text, uploaded.name, provider, model)
+        except ProviderError:
+            progress.empty()
+            show_provider_error("analyzing the document")
+            st.stop()
         progress.progress(1.0, text="Done — saving report.")
         st.session_state["analysis"] = result
         st.session_state["doc_text"] = text
@@ -197,11 +243,15 @@ if "analysis" in st.session_state:
         if st.button("💡 Ask ResolveAI", type="secondary") and question:
             chunks = make_chunks(st.session_state["doc_text"])
             context = retrieve_chunks(question, chunks, top_k=4)
-            with st.spinner("Finding supporting passages…"):
-                answer = answer_question(question, context, provider)
-            st.session_state["last_q"] = question
-            st.session_state["last_a"] = answer
-            st.session_state["last_context"] = context
+            try:
+                with st.spinner("Finding supporting passages…"):
+                    answer = answer_question(question, context, provider, model)
+            except ProviderError:
+                show_provider_error("answering a document question")
+            else:
+                st.session_state["last_q"] = question
+                st.session_state["last_a"] = answer
+                st.session_state["last_context"] = context
         if st.session_state.get("last_a"):
             st.markdown(f"**Q:** {esc(st.session_state['last_q'])}", unsafe_allow_html=True)
             with st.container(border=True):

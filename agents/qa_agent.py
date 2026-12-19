@@ -17,11 +17,11 @@ def clean_answer(answer):
     return re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", "\n".join(lines)).strip()
 
 
-def answer_question(question, passages, provider):
+def answer_question(question, passages, provider, model=None):
     context = "\n\n".join(
         f"[{p['label']}] {p['text']}" for p in passages
     ) or "No relevant passages were retrieved."
     answer = generate(
-        QA_PROMPT.format(question=question, context=context), provider
+        QA_PROMPT.format(question=question, context=context), provider, model
     )
     return clean_answer(answer)

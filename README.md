@@ -24,6 +24,8 @@ Streamlit + Python + LangGraph + Gemini/Groq.
 Push this repository to GitHub. In Streamlit Community Cloud, create an app using
 `app.py` as the entrypoint. Paste the secrets into Advanced settings > Secrets.
 Never commit the real secrets file.
+See [Deployeguide.txt](./Deployeguide.txt) for the required keys and optional
+model-list settings.
 
 ## Limitations
 - Scanned/image-only PDFs are not OCR'd in this MVP.

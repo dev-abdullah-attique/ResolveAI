@@ -1,7 +1,7 @@
 ================================================================================
 REQUIREMENTS DOCUMENT — ResolveAI: Legal Document Intelligence (Prototype)
 ================================================================================
-Version   : 1.6
+Version   : 1.9
 Date      : 2026-12-19
 Platform  : Streamlit web app (Python)
 Stack     : Python, Streamlit, LangGraph, Google Gemini API, Groq API,
@@ -16,7 +16,11 @@ Changes   : v1.1 adds UI/CSS/print/output-rendering requirements (FR-8..FR-10);
             v1.3 fixes print, sidebar contrast, and Q&A Markdown rendering;
             v1.4 enables cited arithmetic answers in document Q&A;
             v1.5 formats PDF reports as readable sections and tables;
-            v1.6 presents Q&A calculations in plain language without LaTeX.
+            v1.6 presents Q&A calculations in plain language without LaTeX;
+            v1.7 retries temporary provider failures and surfaces actionable
+            errors without exposing an unhandled Streamlit traceback; v1.8
+            rotates through configured model allowlists; v1.9 adds an explicit
+            provider/model selector and capacity information.
 
 --------------------------------------------------------------------------------
 CHANGELOG
@@ -55,6 +59,27 @@ v1.5 (2026-12-19) Readable PDF export:
 v1.6 (2026-12-19) Plain-language Q&A calculations:
   * Present computed answers as cited natural-language sentences without
     displayed equations, LaTeX, or math delimiters.
+v1.7 (2026-12-19) Provider availability and user-facing errors:
+  * Retry a provider once, with a short bounded delay, when it returns empty
+    text or reports a transient service-unavailable/rate-limit failure.
+  * Preserve fallback to the other configured provider; do not retry permanent
+    configuration or authentication failures.
+  * If both providers fail, retain both causes and show a concise, actionable
+    error in the Streamlit UI for analysis and document Q&A.
+v1.8 (2026-12-19) Ordered free-tier model fallback:
+  * Try configured model allowlists in order for Gemini and Groq; advance to
+    the next model on empty, invalid, or failed output before switching provider.
+  * Provide default text-generation candidates and allow overrides with
+    GEMINI_MODELS / GROQ_MODELS; retain GEMINI_MODEL / GROQ_MODEL as preferred
+    single-model overrides when the corresponding plural list is not set.
+  * Exclude Groq speech, transcription, and moderation-specialized models from
+    document analysis and Q&A model rotation.
+v1.9 (2026-12-19) User-selected model and latency controls:
+  * Let users select both provider and model from the configured candidate
+    list, and show context-window size and plan-specific rate-limit guidance.
+  * In selected-model mode, call only that model (keeping the one bounded retry
+    for an empty/transient response); do not walk other models/providers.
+  * Put low-latency defaults first: Gemini Flash-Lite and Groq GPT-OSS 20B.
 v1.0 Initial MVP requirements baseline.
 
 --------------------------------------------------------------------------------
@@ -171,12 +196,42 @@ FR-7 LLM Provider Management
   FR-7.3 On primary-provider/API failure, empty response, or invalid JSON from
          a JSON-producing agent, automatically fall back to the backup provider;
          if both fail, raise a combined error naming both failures.
-  FR-7.4 Model names configurable via secrets (defaults: GEMINI_MODEL =
-         "gemini-3.8-flash", GROQ_MODEL = "openai/gpt-oss-20b"; Groq calls use
-         temperature 0.1).
+  FR-7.4 Model candidates are configured by FR-7.8/FR-7.9. Groq calls use
+         temperature 0.1.
   FR-7.5 Reject empty model responses with a clear error. Strip markdown code
          fences and fall back to extracting the outermost {...} block; error
          clearly if no valid JSON is returned.
+  FR-7.6 Retry a provider at most once after empty output or a transient
+         service-unavailable/rate-limit error, using a short bounded delay;
+         do not retry permanent configuration or authentication errors.
+  FR-7.7 If retries and backup-provider fallback are exhausted, preserve the
+         primary and backup failure details in the exception. The Streamlit
+         app must render a concise, actionable error instead of an unhandled
+         traceback for both document analysis and Q&A.
+  FR-7.8 Try model candidates in order within each provider. Defaults:
+         Gemini: gemini-3.5-flash-lite, gemini-3.8-flash,
+         gemini-3.1-flash-lite, gemini-3.6-flash, gemini-4-hydrogen;
+         Groq: openai/gpt-oss-20b, openai/gpt-oss-120b,
+         qwen/qwen3.8-27b. Move to the next model after an empty response,
+         invalid structured output, or model/API error; keep the bounded retry
+         for empty/transient failures and then try the other provider.
+  FR-7.9 Comma-separated GEMINI_MODELS and GROQ_MODELS values in secrets or
+         environment variables replace the respective default allowlist.
+         When a plural value is unset, GEMINI_MODEL or GROQ_MODEL (if provided)
+         is tried first, followed by the remaining defaults. Only configured
+         candidates are attempted; model availability and billing depend on
+         the provider account and its plan.
+  FR-7.10 The sidebar lets the user choose a model from the selected provider's
+          configured candidate list. Model selection applies to document
+          analysis and Q&A for the current session.
+  FR-7.11 When a model is selected, call only that model and retain at most one
+          retry for empty/transient failures. Do not iterate through other
+          models or providers; show the existing actionable provider error if
+          the selected model still fails.
+  FR-7.12 Show the selected model's context-window capacity and rate-limit
+          information. Clearly label account/plan-dependent quotas as
+          approximate and direct users to their provider console for exact
+          current limits.
 
 FR-8 Visual Theme & Styling (v1.1 — presentation layer only)
   FR-8.1 All styling lives in dedicated CSS files: assets/theme.css (screen)
@@ -277,7 +332,7 @@ DR-2 Intermediate LLM contracts: strict JSON schemas as defined in FR-2.2,
 DR-3 Storage schema: analyses(id INTEGER PK AUTOINCREMENT, document_name TEXT
      NOT NULL, result_json TEXT NOT NULL, created_at TEXT NOT NULL).
 DR-4 Secrets schema (.streamlit/secrets.toml): GEMINI_API_KEY, GROQ_API_KEY,
-     GEMINI_MODEL, GROQ_MODEL.
+     GEMINI_MODEL, GROQ_MODEL, GEMINI_MODELS, GROQ_MODELS.
 
 --------------------------------------------------------------------------------
 5. EXTERNAL DEPENDENCIES
@@ -342,4 +397,21 @@ AC-14 (v1.5) Downloaded PDF presents all report data in readable labeled
      expose raw dictionary/list representations.
 AC-15 (v1.6) A Q&A response containing LaTeX equation lines displays the
      surrounding plain-language answer and citations without the equations.
+AC-16 (v1.7) Empty responses and transient 503/rate-limit failures are retried
+     no more than once per provider; the backup provider still runs after a
+     primary failure, and permanent authentication/configuration errors are
+     not retried.
+AC-17 (v1.7) If both providers fail during analysis or Q&A, the user sees a
+     concise message that explains the temporary-service possibility and
+     suggests retrying or checking provider configuration, without a raw
+     traceback; diagnostic error details remain available to logs.
+AC-18 (v1.8) If the first configured model returns empty/invalid output or
+     errors, the next model in that provider's allowlist is tried; if all
+     candidates fail, the other provider's allowlist is tried. Existing
+     single-model settings remain preferred unless a plural allowlist is set.
+AC-19 (v1.9) The sidebar model selector only offers models configured for the
+     currently selected provider. The chosen model is used for analysis and
+     Q&A; failures do not trigger a cascade through other models/providers.
+AC-20 (v1.9) The selected model's context window and rate-limit information
+     are visible, with account-specific quota caveats.
 ================================================================================

@@ -1,0 +1,59 @@
+ResolveAI Deployment Guide
+=========================
+
+API secrets
+-----------
+Add the API key for each provider you want to use from the sidebar. At least
+one key is required; add both if users should be able to switch between Gemini
+and Groq.
+
+Local setup:
+1. Copy .streamlit/secrets.toml.example to .streamlit/secrets.toml.
+2. Replace the empty API key values with your own keys.
+3. Optionally add model lists as shown below.
+4. Run: streamlit run app.py
+
+Example .streamlit/secrets.toml:
+
+GEMINI_API_KEY = "your-gemini-api-key"
+GROQ_API_KEY = "your-groq-api-key"
+
+# Optional. Comma-separated lists replace the built-in model choices.
+GEMINI_MODELS = "gemini-3.5-flash-lite,gemini-3.8-flash,gemini-3.1-flash-lite,gemini-3.6-flash,gemini-4-hydrogen"
+GROQ_MODELS = "openai/gpt-oss-20b,openai/gpt-oss-120b,qwen/qwen3.8-27b"
+
+Model settings
+--------------
+GEMINI_MODELS and GROQ_MODELS are optional comma-separated model ID lists.
+When set, each list replaces that provider's built-in model choices. Only
+models in the list appear in the sidebar.
+
+The legacy single-model settings GEMINI_MODEL and GROQ_MODEL are also
+supported. If the matching plural setting is absent, the single model is
+placed first, followed by the built-in choices. If a plural setting is
+present, it takes precedence over the singular setting.
+
+The app calls only the model selected in the sidebar. It retries that model
+once for an empty response or a temporary service/rate-limit error. It does not
+automatically switch to a different model or provider; select another option
+if the selected model remains unavailable.
+
+Streamlit Community Cloud
+-------------------------
+1. Deploy this repository and select app.py as the app entrypoint.
+2. Open the app's Settings and then its Secrets section.
+3. Paste the TOML key/value entries above, replacing the example API keys.
+4. Save the settings and restart or redeploy the app.
+
+The same variable names can be set as environment variables for local
+deployments. Streamlit secrets take precedence when a value exists in both
+places.
+
+Security and billing
+--------------------
+- Never commit real API keys or .streamlit/secrets.toml to source control.
+- The repository ignores .streamlit/secrets.toml; keep it on your machine.
+- Model access, quotas, and charges depend on the provider account and plan.
+  The model selector's capacity and rate-limit details are references, not a
+  guarantee of free usage or available quota.
+- Install dependencies before launching: pip install -r requirements.txt

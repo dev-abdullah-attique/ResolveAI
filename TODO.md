@@ -1,3 +1,32 @@
+# Provider availability and error handling
+
+- [x] Retry a provider once for transient service-unavailable/rate-limit
+      failures and empty responses, with a short bounded delay.
+- [x] Preserve the primary-to-backup fallback; report both provider failures
+      clearly when neither can produce a usable answer.
+- [x] Show an actionable error in the Streamlit UI instead of an unhandled
+      traceback when analysis or document Q&A cannot complete.
+- [x] Add focused tests for retry limits and backup fallback.
+- [x] Update `req.txt` with provider-reliability requirements and acceptance
+      criteria, then run the targeted tests.
+
+# Free model rotation
+
+- [x] Add ordered Gemini and Groq text-generation model allowlists, configurable
+      with comma-separated secret/environment values.
+- [x] Try the next allowlisted model after empty, invalid, or failed output,
+      retaining transient retries and cross-provider fallback.
+- [x] Add regression coverage for ordered model rotation and run provider tests.
+- [x] Update `req.txt` with the allowlist configuration and fallback behavior.
+
+# Provider and model selection
+
+- [x] Add sidebar model selection for the selected Gemini/Groq provider.
+- [x] Run only the selected model, retaining its single transient/empty retry.
+- [x] Display context-window capacity and plan-specific rate-limit information.
+- [x] Add tests for selected-model-only behavior and verify the Q&A call path.
+- [x] Update `req.txt` with the selection, latency, and capacity requirements.
+
 # UI Enhancement TODO (no core-logic changes)
 
 Goal: improve visual design, print output, and report rendering of ResolveAI
